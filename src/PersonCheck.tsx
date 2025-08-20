@@ -18,88 +18,7 @@ export default function PersonCheck() {
   const [ready, setReady] = useState(false);
   const [passed, setPassed] = useState(false);
   const [error, setError] = useState<string>("");
-
-  // --- Load model & wasm once ---
-  useEffect(() => {
-    let cancelled = false;
-
-    (async () => {
-      try {
-        const vision = await FilesetResolver.forVisionTasks(
-          // Public CDN for wasm assets
-          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/wasm"
-        );
-
-        const detector = await ObjectDetector.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetPath:
-              "https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite",
-          },
-          runningMode: "VIDEO",
-          scoreThreshold: 0.5, // general threshold; we will still check 0.90 for person
-        });
-
-        if (!cancelled) {
-          detectorRef.current = detector;
-          setReady(true);
-        }
-      } catch (e) {
-        console.error(e);
-        if (!cancelled) setError("Failed to initialize MediaPipe models.");
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
-    };
-  }, []);
-
-  // --- Start camera ---
-  const start = useCallback(async () => {
-    setError("");
-    setPassed(false);
-
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: "user", // For example, on mobile devices, the following will prefer the front camera (if one is available) over the rear one:
-          width: { ideal: 640 },
-          height: { ideal: 480 },
-        },
-        audio: false,
-      });
-
-      const video = videoRef.current;
-      const canvas = canvasRef.current;
-      if (!video || !canvas) return;
-
-      video.srcObject = stream;
-      await video.play();
-
-      // Ensure canvas matches the actual video size
-      const w = video.videoWidth || 640;
-      const h = video.videoHeight || 480;
-      canvas.width = w;
-      canvas.height = h;
-
-      detectLoop();
-    } catch (e) {
-      console.error(e);
-      setError("Failed to access the camera.");
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // --- Stop camera & animation ---
-  const stop = useCallback(() => {
-    const video = videoRef.current;
-    if (video && video.srcObject instanceof MediaStream) {
-      video.srcObject.getTracks().forEach((t) => t.stop());
-      video.srcObject = null;
-    }
-    if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
-  }, []);
+  const [screenshot, setScreenshot] = useState<string | null>(null);
 
   // --- Detection loop ---
   const detectLoop = useCallback(() => {
@@ -158,6 +77,12 @@ export default function PersonCheck() {
 
           if (name === "person" && score >= 0.9) {
             hasHighConfPerson = true;
+
+            //check for the screenshot
+            if (!screenshot && canvas) {
+              const imgData = canvas.toDataURL("image/png");
+              setScreenshot(imgData);
+            }
           }
         }
       }
@@ -167,6 +92,88 @@ export default function PersonCheck() {
     };
 
     frame();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // --- Start camera ---
+  const start = useCallback(async () => {
+    setError("");
+    setPassed(false);
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: "user", // For example, on mobile devices, the following will prefer the front camera (if one is available) over the rear one:
+          width: { ideal: 640 },
+          height: { ideal: 480 },
+        },
+        audio: false,
+      });
+
+      const video = videoRef.current;
+      const canvas = canvasRef.current;
+      if (!video || !canvas) return;
+
+      video.srcObject = stream;
+      await video.play();
+
+      // Ensure canvas matches the actual video size
+      const w = video.videoWidth || 640;
+      const h = video.videoHeight || 480;
+      canvas.width = w;
+      canvas.height = h;
+
+      detectLoop();
+    } catch (e) {
+      console.error(e);
+      setError("Failed to access the camera.");
+    }
+  }, [detectLoop]);
+
+  // --- Stop camera & animation ---
+  const stop = useCallback(() => {
+    const video = videoRef.current;
+    if (video && video.srcObject instanceof MediaStream) {
+      video.srcObject.getTracks().forEach((t) => t.stop());
+      video.srcObject = null;
+    }
+    if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
+  }, []);
+
+  // --- Load model & wasm once ---
+  useEffect(() => {
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const vision = await FilesetResolver.forVisionTasks(
+          // Public CDN for wasm assets
+          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/wasm"
+        );
+
+        const detector = await ObjectDetector.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath:
+              "https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite",
+          },
+          runningMode: "VIDEO",
+          scoreThreshold: 0.5, // general threshold; we will still check 0.90 for person
+        });
+
+        if (!cancelled) {
+          detectorRef.current = detector;
+          setReady(true);
+        }
+      } catch (e) {
+        console.error(e);
+        if (!cancelled) setError("Failed to initialize MediaPipe models.");
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
+    };
   }, []);
 
   // --- Cleanup on unmount (capture current refs to avoid stale warnings) ---
@@ -219,6 +226,24 @@ export default function PersonCheck() {
       </div>
 
       {error && <p className="text-red-600 text-sm">{error}</p>}
+
+      {screenshot && (
+        <div className="mt-4">
+          <h2 className="font-bold">Screenshot:</h2>
+          <img
+            src={screenshot}
+            alt="Screenshot"
+            className="border rounded-lg mt-2"
+          />
+          <a
+            href={screenshot}
+            download="screenshot.png"
+            className="block mt-2 text-blue-600 underline"
+          >
+            Download Screenshot
+          </a>
+        </div>
+      )}
 
       <ul className="text-sm text-gray-600 max-w-[640px] list-disc pl-5">
         <li>Model: EfficientDet Lite0 (MediaPipe).</li>
